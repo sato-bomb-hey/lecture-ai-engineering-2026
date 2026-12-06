@@ -100,11 +100,72 @@ resource "aws_lambda_function" "chat" {
 
 <!-- 基礎・実装・発展1・発展2の順に進め、できたところまで書いて提出します。 -->
 
-- どこまで進んだか：基礎 / 実装 / 発展1 / 発展2
-- やったこと：
+- どこまで進んだか：基礎
+- やったこと：演習の STEP 5 までを終え、ログ・Terraform の定義・`terraform state list` をもとに、動作・公開範囲・構成・月額試算をまとめました
 - 基礎の記録（動作・公開範囲・構成・月額試算。実装・発展1・発展2 は下の欄に書きます）：
-- AI ツールを使った箇所と、自分で確かめた範囲：
+
+**動作**（STEP 5 の Lambda のログより）
+
+| 項目 | 値 |
+|---|---|
+| 時刻 | 2026-12-06T06:51:24Z（質問の受付）〜 06:51:27Z（応答） |
+| 使ったモデル | `us.amazon.nova-lite-v1:0`（自分のアカウントの Bedrock。共有の Bedrock には切り替わっていない） |
+| トークン数 | 入力 7、出力 311、合計 318（会話の 1 回目） |
+| 実行時間 | Duration 4871.03 ms（課金 5203 ms）、Init Duration 331.68 ms（コールドスタート） |
+| メモリ | 128 MB のうち最大 90 MB を使用 |
+
+**公開範囲**
+
+| 対象 | 誰が使えるか | 根拠 |
+|---|---|---|
+| 画面の URL（CloudFront） | URL を知っていれば誰でも画面（HTML・JS・CSS）は開けます。HTTP は HTTPS に転送されます。国の制限はありません | `viewer_protocol_policy = "redirect-to-https"`、`geo_restriction` は `none` |
+| 画面ファイルの S3 バケット | 直接は誰もアクセスできません。CloudFront（OAC）経由だけで読まれます | `aws_s3_bucket_public_access_block` ですべてブロック、`aws_cloudfront_origin_access_control` |
+| ログイン | `allowed_emails` に書いたアドレスのユーザーだけです | `aws_cognito_user.allowed` |
+| サインアップ | 誰もできません（画面に Create Account のタブもない） | `allow_admin_create_user_only = true` |
+| チャットの API（`POST /chat`） | Cognito でログインしてトークンを持つ利用者だけです。ログインせずに呼ぶと API Gateway が `401 Unauthorized` を返し、Lambda は呼ばれません（STEP 5 で確認） | `authorization = "COGNITO_USER_POOLS"` |
+| API の `OPTIONS` | 誰でも呼べます。ブラウザの CORS の事前確認用で、Lambda も Bedrock も呼びません | `authorization = "NONE"`（モックの応答） |
+
+ログインしないとできないこと：チャットの質問を送り、Bedrock の回答を受け取ること（＝料金がかかる処理）。
+
+**構成**（「演習で作るアプリ」の表の役割と、`terraform state list` のリソースの対応）
+
+| 役割 | AWS のサービス | リソース |
+|---|---|---|
+| 画面の配信（CDN） | CloudFront | `aws_cloudfront_distribution.website`、`aws_cloudfront_origin_access_control.website` |
+| 画面ファイルの保存 | S3 | `aws_s3_bucket.website`、`aws_s3_bucket_public_access_block.website`、`aws_s3_bucket_policy.website`、`aws_s3_bucket_cors_configuration.website`、`aws_s3_object.index_html`、`aws_s3_object.config_js`、`aws_s3_object.frontend["assets/..."]`（2 つ） |
+| 利用者の認証 | Cognito | `aws_cognito_user_pool.chatbot`、`aws_cognito_user_pool_client.chatbot`、`aws_cognito_user.allowed[0]` |
+| API の入口 | API Gateway | `aws_api_gateway_rest_api.chatbot`、`aws_api_gateway_resource.chat`、`aws_api_gateway_method.chat_post`、`aws_api_gateway_integration.chat_post`、`aws_api_gateway_authorizer.cognito`、`aws_api_gateway_deployment.chatbot`、`aws_api_gateway_stage.prod`、CORS 用の `aws_api_gateway_method.options` / `integration.options` / `integration_response.options` / `method_response.options` / `gateway_response.cors` |
+| アプリの処理 | Lambda | `aws_lambda_function.chat`、`aws_lambda_permission.api_gateway`（API Gateway からの呼び出しを許可）、`aws_iam_role.chat_lambda`、`aws_iam_role_policy_attachment.chat_lambda_basic` |
+| 回答の生成 | Bedrock（Nova Lite） | Bedrock 自体は Terraform で作らない。呼び出す権限が `aws_iam_role_policy.chat_lambda_bedrock`（`bedrock:InvokeModel`、`bedrock:InvokeModelWithResponseStream`、共有の Bedrock 用の `sts:AssumeRole`）、モデル ID は `aws_lambda_function.chat` の環境変数 `MODEL_ID` |
+| ログ | CloudWatch Logs | `aws_cloudwatch_log_group.chat_lambda` |
+
+`data.` で始まるもの（`data.archive_file.chat_lambda`、`data.aws_iam_policy_document.*` など）は、AWS にリソースを作らず、値を読み取ったり組み立てたりするだけのものです。
+
+**月額試算**（推論＝Bedrock の分）
+
+前提：
+
+- 1 か月の質問数：利用者 100 人 × 1 日 10 回 × 20 日 = 20,000 回
+- 1 回あたりのトークン数：STEP 5 のログの `usage` から、入力 7・出力 311
+- 単価（Amazon Nova Lite、us-east-1、オンデマンド）：入力 $0.06 / 100 万トークン、出力 $0.24 / 100 万トークン（AWS Price List API の `USE1-NovaLite-input-tokens` と `USE1-NovaLite-output-tokens` で確認。`us.` のクロスリージョン推論でも、呼び出し元リージョンの単価）
+
+計算：
+
+- 1 回あたり = 7 × $0.06 / 1,000,000 ＋ 311 × $0.24 / 1,000,000 = $0.00000042 ＋ $0.00007464 = 約 $0.000075
+- 月額 = 20,000 回 × $0.000075 = **約 $1.50 / 月**（1 ドル 150 円で約 225 円）
+
+補足：
+
+- 費用のほとんどは出力トークンです（出力の単価は入力の 4 倍で、トークン数も多い）
+- 今回の値は会話の 1 回目です。会話を続けると、それまでの会話も入力に含まれるため、入力トークンは回を重ねるごとに増えます
+- Lambda・API Gateway・CloudFront・S3・CloudWatch Logs の料金は、この試算に含めていません（無料利用枠を引く前の金額は別に確かめます）
+
+- AI ツールを使った箇所と、自分で確かめた範囲：Claude Code を使いました。Bedrock の単価の取得（AWS Price List API）、`terraform state list` の結果と「演習で作るアプリ」の表との対応付け、Terraform の定義（`api_gateway.tf`・`frontend_hosting.tf`・`cognito.tf`）からの公開範囲の整理、月額の計算と記録の下書きです。ログの値、401 になること、ログインできるのは `allowed_emails` のアドレスだけであることは、自分で実行して確かめました
 - 気づき・疑問：
+  - 試算すると、推論の料金は月 20,000 回でも約 $1.5 と小さく、思っていたより安く感じました。その一方で、料金のほとんどは出力トークンで決まるため、回答を長くする指示や、会話の履歴をすべて送る作りにすると、費用が大きく変わりそうだと思いました
+  - 公開範囲を整理すると、「画面は誰でも開けるが、お金がかかる処理（Lambda・Bedrock）は、ログインした人しか呼べない」という作りになっていました。認証を API Gateway で行うことで、ログインしていない呼び出しは Lambda まで届かず、料金もかからない点がよく考えられていると感じました
+  - Bedrock 自体は Terraform で作らず、「呼び出す権限」と「モデル ID」だけを設定している点が、ほかのリソースと違うことに気づきました
+  - 疑問：今回の試算には入れていない、Lambda・API Gateway・CloudFront などの料金は、同じ利用量だと推論と比べてどのくらいになるのでしょうか
 
 ### 実装 の記録
 
