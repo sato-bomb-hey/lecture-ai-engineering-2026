@@ -4,23 +4,97 @@
 
 <!-- アカウント ID・メールアドレス・トークン・パスワード・画面の URL は書かないでください。`aws sts get-caller-identity` の `Arn` にはメールアドレスが含まれるので貼りません。plan は、problem.md の STEP 3 の手順 5 のコマンド（`terraform show -no-color day7.tfplan | sed ...`）の結果から貼ります。終わらなかった STEP は、空欄のままでかまいません。 -->
 
-- STEP 3 の plan の最後の行：
+- STEP 3 の plan の最後の行：`Plan: 36 to add, 0 to change, 0 to destroy.`
 - STEP 3 の plan のうち、`aws_lambda_function.chat` のブロック（`# aws_lambda_function.chat will be created` の行から、対応する `}` まで）：
+  - ※ `allowed_emails` のアドレスの誤りを直すために plan を作り直し、`day7.tfplan` が上書きされたため、apply 後の state から `terraform state show -no-color aws_lambda_function.chat | sed -E '...'`（STEP 3 の手順 5 と同じ置き換え）で取得しました
 
 ```text
+# aws_lambda_function.chat:
+resource "aws_lambda_function" "chat" {
+    architectures                  = [
+        "x86_64",
+    ]
+    arn                            = "arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat"
+    code_sha256                    = "9aZ+BU/jN1ZVWLociqKX6YSesmLjOEsGUNbSqNeEVFY="
+    code_signing_config_arn        = null
+    description                    = null
+    filename                       = "./.build/chat_lambda.zip"
+    function_name                  = "simplechat-chat"
+    handler                        = "index.lambda_handler"
+    id                             = "simplechat-chat"
+    image_uri                      = null
+    invoke_arn                     = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat/invocations"
+    kms_key_arn                    = null
+    last_modified                  = "2026-12-06T06:35:10.237+0000"
+    layers                         = []
+    memory_size                    = 128
+    package_type                   = "Zip"
+    publish                        = false
+    qualified_arn                  = "arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat:$LATEST"
+    qualified_invoke_arn           = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions/arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat:$LATEST/invocations"
+    region                         = "us-east-1"
+    reserved_concurrent_executions = -1
+    response_streaming_invoke_arn  = "arn:aws:apigateway:us-east-1:lambda:path/2021-11-15/functions/arn:aws:lambda:us-east-1:<ACCOUNT_ID>:function:simplechat-chat/response-streaming-invocations"
+    role                           = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-chat-lambda-role"
+    runtime                        = "python3.14"
+    signing_job_arn                = null
+    signing_profile_version_arn    = null
+    skip_destroy                   = false
+    source_code_hash               = "9aZ+BU/jN1ZVWLociqKX6YSesmLjOEsGUNbSqNeEVFY="
+    source_code_size               = 4172
+    source_kms_key_arn             = null
+    tags                           = {}
+    tags_all                       = {
+        "Environment" = "Dev"
+        "ManagedBy"   = "Terraform"
+        "Project"     = "simplechat"
+    }
+    timeout                        = 30
+    version                        = "$LATEST"
 
+    environment {
+        variables = {
+            "MODEL_ID"                = "us.amazon.nova-lite-v1:0"
+            "SHARED_BEDROCK_ROLE_ARN" = "arn:aws:iam::<ACCOUNT_ID>:role/simplechat-shared-bedrock"
+        }
+    }
+
+    ephemeral_storage {
+        size = 512
+    }
+
+    logging_config {
+        application_log_level = null
+        log_format            = "Text"
+        log_group             = "/aws/lambda/simplechat-chat"
+        system_log_level      = null
+    }
+
+    tracing_config {
+        mode = "PassThrough"
+    }
+}
 ```
 
-- STEP 4 の apply の最後の行：
-- STEP 4 の `cloudfront_distribution_id`：
-- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：
+- STEP 4 の apply の最後の行：`Apply complete! Resources: 36 added, 0 changed, 0 destroyed.`
+  - ※ その後、`allowed_emails` のアドレスの誤りを直して plan（`Plan: 1 to add, 0 to change, 1 to destroy.`、`aws_cognito_user` の作り直しだけ）を確かめてから apply し、`Apply complete! Resources: 1 added, 0 changed, 1 destroyed.` となりました
+- STEP 4 の `cloudfront_distribution_id`：`E3QJ8TOBPA37JO`
+- STEP 5 のログイン前の API の結果（`curl` の 1 行目）：`HTTP/2 401`（本文は `{"message":"Unauthorized"}`）
 - STEP 5 の Lambda のログ（STEP 5 の手順 7 のコマンドで表示された行）：
 
 ```text
-
+2026-12-06T06:51:24.555000+00:00 2026/12/06/[$LATEST]2b54afe962c445ab94ccc08bfbcdb457 Using model: us.amazon.nova-lite-v1:0
+2026-12-06T06:51:27.656000+00:00 2026/12/06/[$LATEST]2b54afe962c445ab94ccc08bfbcdb457 Bedrock response: {"output": {"message": {"content": [{"text": "素晴らしい選択ですね！宿題を始める前に、以下のステップを踏むことで効率的に進めることができるかもしれません：\n\n1. **環境の準備**:\n    - 勉強に適した場所を選びます（静かで、明るく、快適な環境）。\n    - 必要な教科書、ノート、筆記用具を用意します。\n\n2. **タスクのリスト化**:\n    - すべての宿題をリストアップし、優先順位をつけます。\n    - 各タスクの完了に必要な時間を予想して、スケジュールを立てます。\n\n3. **目標設定**:\n    - 短期目標（例：1時間で2ページを終わらせる）と長期目標（例：今日中に全ての宿題を終わらせる）を設定します。\n\n4. **集中時間の設定**:\n    - 集中して取り組む時間を決めます（例：25分勉強、5分休憩という「ポモドーロ法」が効果的）。\n\n5. **休憩の計画**:\n    - 定期的に休憩を取り、リフレッシュします。\n\n6. **進捗の確認**:\n    - 各タスクを完了したら、チェックをつけていきます。\n\n宿題を進める中で、わからないことがあれば、遠慮なく質問してください。頑張ってください！"}], "role": "assistant"}}, "stopReason": "end_turn", "usage": {"inputTokens": 7, "outputTokens": 311, "totalTokens": 318, "cacheReadInputTokenCount": 0, "cacheWriteInputTokenCount": 0}}
+2026-12-06T06:51:27.675000+00:00 2026/12/06/[$LATEST]2b54afe962c445ab94ccc08bfbcdb457 REPORT RequestId: 218b8bfc-f2a2-4515-b5ff-be20a3fed0aa	Duration: 4871.03 ms	Billed Duration: 5203 ms	Memory Size: 128 MB	Max Memory Used: 90 MB	Init Duration: 331.68 ms
 ```
 
 - 気づき・疑問：
+  - `terraform.tfvars` の `allowed_emails` にメールアドレスを打ち間違えて apply してしまい、招待メールが届きませんでした。アドレスを直して plan を作り直すと `1 to add, 0 to change, 1 to destroy` となり、`aws_cognito_user` だけが作り直され、Lambda や CloudFront には影響しないことを apply の前に確認できました。「plan を読んでから apply する」ことの意味を実感しました
+  - 一方で、plan を同じ `day7.tfplan` に保存し直したため、STEP 3 の plan が上書きされて残りませんでした。記録として残したい plan は、ファイル名を分けて保存したほうがよいと思いました
+  - 招待メールの送り直し（`admin-create-user --message-action RESEND`）で `UserNotFoundException` が出ましたが、原因は存在しないアドレスを指定したことでした。設定ファイルの値と、実際に入力した値を突き合わせることが大事だと感じました
+  - ログの `usage` を見ると、1 回の質問は入力 7 トークン・出力 311 トークンで、出力のほうがずっと多いことが分かりました。`REPORT` では、実行時間が約 4.9 秒、メモリは 128 MB のうち 90 MB でした。待ち時間のほとんどは Bedrock の応答待ちと考えられ、Lambda の課金時間も応答の長さで決まりそうです
+  - Codespaces ではなく、自分の PC の Dev Container（Docker Desktop）で演習しました。Windows の Git 設定（`core.autocrlf=true`）のままだと、シェルスクリプトの改行が CRLF になり、コンテナ内で動かなくなるため、`input` に変えてから取り直しました
+  - 疑問：利用者が増えたときに、どこが最初にボトルネックになるのか（Bedrock の上限か、Lambda の同時実行数か）を知りたいです
 
 ## 宿題
 
